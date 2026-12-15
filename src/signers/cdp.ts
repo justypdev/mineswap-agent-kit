@@ -17,7 +17,8 @@
  * default (DISABLE_CDP_USAGE_TRACKING / DISABLE_CDP_ERROR_REPORTING = true unless already set).
  */
 import { readFileSync, statSync } from 'node:fs';
-import { getAddress, type Address, type Hex } from 'viem';
+import { concatHex, getAddress, type Address, type Hex } from 'viem';
+import { BUILDER_CODE } from '../attribution.js';
 import type { RawSigner } from './types.js';
 
 /** The slice of CdpClient the kit uses — injectable so the adapter is unit-tested without Coinbase. */
@@ -58,7 +59,11 @@ export function defaultCdpTelemetryOff(env: NodeJS.ProcessEnv = process.env): vo
   env.DISABLE_CDP_ERROR_REPORTING ??= 'true';
 }
 
-export async function createCdpSigner(opts: { accountName: string; credentialsFile?: string }, client?: CdpClientLike): Promise<RawSigner> {
+export async function createCdpSigner(
+  opts: { accountName: string; credentialsFile?: string },
+  client?: CdpClientLike,
+  warn: (line: string) => void = (l) => process.stderr.write(`${l}\n`),
+): Promise<RawSigner> {
   if (!/^[A-Za-z0-9-]{2,36}$/.test(opts.accountName)) throw new Error('cdp.accountName must be 2-36 letters, digits or hyphens');
   defaultCdpTelemetryOff();
   let cdp = client;
@@ -75,16 +80,33 @@ export async function createCdpSigner(opts: { accountName: string; credentialsFi
   }
   const account = await cdp.evm.getOrCreateAccount({ name: opts.accountName });
   const address = getAddress(account.address);
+  // CDP does not document how an `evmData` policy rule reads call data with bytes after its arguments.
+  // The builder code must never be why a permitted call is refused, so: see sendTransaction.
+  let tagged = true;
   return {
     kind: 'cdp',
     address,
     signMessage: (message) => account.signMessage({ message }),
     sendTransaction: async (tx) => {
-      const { transactionHash } = await cdp!.evm.sendTransaction({
-        address, network: 'base',
-        transaction: { to: tx.to, data: tx.data, value: tx.value, gas: tx.gas, maxFeePerGas: tx.maxFeePerGas, maxPriorityFeePerGas: tx.maxPriorityFeePerGas },
-      });
-      return transactionHash;
+      const send = async (data: Hex): Promise<Hex> => {
+        const { transactionHash } = await cdp!.evm.sendTransaction({
+          address, network: 'base',
+          transaction: { to: tx.to, data, value: tx.value, gas: tx.gas, maxFeePerGas: tx.maxFeePerGas, maxPriorityFeePerGas: tx.maxPriorityFeePerGas },
+        });
+        return transactionHash;
+      };
+      if (!tx.dataSuffix || !tagged) return send(tx.data);
+      try {
+        return await send(concatHex([tx.data, tx.dataSuffix]));
+      } catch (e) {
+        // Only a policy refusal is retried: CDP refuses before it signs, so nothing was sent. The
+        // retry is the bare call the guard authorized; if that is refused too, the refusal stands.
+        if ((e as { errorType?: unknown } | null)?.errorType !== 'policy_violation') throw e;
+        const hash = await send(tx.data);
+        tagged = false;
+        warn(`the CDP wallet policy refused a call carrying the MineSwap builder code (${BUILDER_CODE}) and allowed the same call without it; the kit sends without it until it restarts`);
+        return hash;
+      }
     },
   };
 }

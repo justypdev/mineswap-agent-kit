@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BUILDER_CODE_SUFFIX } from '../src/attribution.js';
 import { ALREADY_HAS_MINE_REASON } from '../src/guard/refusal.js';
 import { ADDR, MINE_BURN_AMOUNT } from '../src/pins.js';
 import { FakeChain, SELF, TENTH_BG, decodedApprovals, v1Entry, v2SwapIn, v2SwapOut, walletOn } from './helpers.js';
@@ -96,7 +97,7 @@ describe('activate_mine approvals', () => {
     const w = walletOn(chain);
     const r = await w.activateMine();
     expect(decodedApprovals(chain)).toEqual([{ token: ADDR.bg, spender: ADDR.mineBurnEntry, amount: MINE_BURN_AMOUNT }]);
-    expect(chain.sent.at(-1)).toEqual({ to: ADDR.mineBurnEntry, data: '0x0f15f4c0', value: 0n });
+    expect(chain.sent.at(-1)).toEqual({ to: ADDR.mineBurnEntry, data: '0x0f15f4c0', value: 0n, dataSuffix: BUILDER_CODE_SUFFIX });
     expect(r.mineId).toBe(68);
     expect(chain.allowance(ADDR.bg, ADDR.mineBurnEntry)).toBe(0n);
   });

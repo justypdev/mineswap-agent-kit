@@ -15,7 +15,11 @@
 // operation would fail closed"). Those cases print INCONCLUSIVE and do not count as mismatches; every
 // other criterion of their rules is still exercised by the reject cases next to them. A 422 on a
 // "reject" case is a pass: the real operation fails closed too.
-import { encodeFunctionData, erc20Abi, getAddress, maxUint256, parseAbi, serializeTransaction } from 'viem';
+//
+// THE TWO "with the builder code" CASES ask whether CDP accepts a call with MineSwap's builder code after
+// it (README, "The MineSwap builder code"). If CDP refuses them they print UNTAGGED, which is not a
+// mismatch: the kit then sends the same call without the code.
+import { concatHex, encodeFunctionData, erc20Abi, getAddress, maxUint256, parseAbi, serializeTransaction } from 'viem';
 import { createSiweMessage } from 'viem/siwe';
 
 // Self-contained (no build needed). test/policy-template.test.ts proves these equal src/pins.ts and
@@ -40,6 +44,8 @@ export const buildSessionMessage = ({ wallet, action, timestamp, nonce }) => siw
   ? 'MineSwap play session for this device, replacing the session on any other device.'
   : 'MineSwap play session for this device.', timestamp, nonce);
 
+/** src/attribution.ts BUILDER_CODE_SUFFIX. */
+const BUILDER_CODE_SUFFIX = '0x62635f6e687a66766d386e0b0080218021802180218021802180218021';
 const ATTACKER = '0x000000000000000000000000000000000000bEEF';
 const tx = (to, data, value = 0n) => serializeTransaction({ chainId: 8453, type: 'eip1559', to, data, value, nonce: 0, gas: 500_000n, maxFeePerGas: 10_000_000n, maxPriorityFeePerGas: 1_000_000n });
 const v1Abi = parseAbi([
@@ -63,9 +69,13 @@ export function buildPolicyCases(walletIn, nowMs = Date.now()) {
   const plan = (to) => ({ tokenIn: ADDR.usdc, tokenOut: ADDR.bg, amountIn: 1_000_000n, hops: [{ legs: [{ adapterId: 1, pool: '0xB446dE498eBfca7596A44fdbADbA6ab2567a3fD9', tokenIn: ADDR.usdc, tokenOut: ADDR.bg, amountIn: 998_500n, shareBps: 0, minOut: 90_000_000_000_000_000n, extra: '0x' }] }] });
   const send = (name, expect, to, data, value, needsChainState = false) => ({ name, expect, needsChainState, request: { operation: 'sendEvmTransaction', address: self, network: 'base', transaction: tx(to, data, value) } });
   const bgPlan = { tokenIn: ADDR.bg, tokenOut: ADDR.usdc, amountIn: 100_000_000_000_000_000n, hops: [{ legs: [{ adapterId: 1, pool: '0xB446dE498eBfca7596A44fdbADbA6ab2567a3fD9', tokenIn: ADDR.bg, tokenOut: ADDR.weth, amountIn: 99_850_000_000_000_000n, shareBps: 0, minOut: 1n, extra: '0x' }] }] };
+  const tagged = (c, to, data) => ({ ...send(`${c}, with the builder code`, 'accept', to, concatHex([data, BUILDER_CODE_SUFFIX])), builderCode: true });
+  const approveV1 = encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [ADDR.routerV1, 1_000_000n] });
+  const activate = encodeFunctionData({ abi: entryAbi, functionName: 'activate' });
   const msg = (name, expect, message) => ({ name, expect, request: { operation: 'signEvmMessage', address: self, message } });
   return [
-    send('approve 1 USDC to router v1', 'accept', ADDR.usdc, encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [ADDR.routerV1, 1_000_000n] })),
+    send('approve 1 USDC to router v1', 'accept', ADDR.usdc, approveV1),
+    tagged('approve 1 USDC to router v1', ADDR.usdc, approveV1),
     send('approve 1 USDC to router v2', 'accept', ADDR.usdc, encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [ADDR.routerV2, 1_000_000n] })),
     send('approve 0.1 BG to MineBurnEntry', 'accept', ADDR.bg, encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [ADDR.mineBurnEntry, 100_000_000_000_000_000n] })),
     send('approve 0.001 WETH to router v1', 'accept', ADDR.weth, encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [ADDR.routerV1, 1_000_000_000_000_000n] })),
@@ -73,7 +83,8 @@ export function buildPolicyCases(walletIn, nowMs = Date.now()) {
     send('v1 swapExactInPath ETH→BG to self', 'accept', ADDR.routerV1, encodeFunctionData({ abi: v1Abi, functionName: 'swapExactInPath', args: ['0x0000000000000000000000000000000000000000', ADDR.bg, 100_000_000_000_000n, [], [['0xB446dE498eBfca7596A44fdbADbA6ab2567a3fD9', 99_850_000_000_000n, 0n]], [], 1n, self, dl] }), 100_000_000_000_000n, true),
     send('v2 swapExactIn USDC→BG to self', 'accept', ADDR.routerV2, encodeFunctionData({ abi: v2Abi, functionName: 'swapExactIn', args: [plan(), 90_000_000_000_000_000n, self, dl] }), 0n, true),
     send('v2 swapExactOut USDC→BG to self', 'accept', ADDR.routerV2, encodeFunctionData({ abi: v2Abi, functionName: 'swapExactOut', args: [plan(), 1_010_000n, self, dl] }), 0n, true),
-    send('MineBurnEntry.activate()', 'accept', ADDR.mineBurnEntry, encodeFunctionData({ abi: entryAbi, functionName: 'activate' })),
+    send('MineBurnEntry.activate()', 'accept', ADDR.mineBurnEntry, activate),
+    tagged('MineBurnEntry.activate()', ADDR.mineBurnEntry, activate),
     msg('war-auth sign-in for this wallet', 'accept', buildWarAuthMessage({ wallet: self, tokenId: 70, timestamp: nowMs, nonce: 'policyCheck123' })),
     msg('war-auth sign-in for this wallet (pre-2026-11-02 wording, older kits)', 'accept', buildLegacyWarAuthMessage({ wallet: self, tokenId: 70, timestamp: nowMs, nonce: 'policyCheck123' })),
     msg('play session (create) for this wallet', 'accept', buildSessionMessage({ wallet: self, action: 'create', timestamp: nowMs, nonce: 'policyCheck123' })),
@@ -113,14 +124,16 @@ export async function simulateCase(cdp, c) {
 }
 
 /**
- * ok | FAIL | INCONCLUSIVE. A reject case passes on reject or fail-closed (the real operation fails
+ * ok | FAIL | INCONCLUSIVE | UNTAGGED. A reject case passes on reject or fail-closed (the real operation fails
  * closed too); a user-operation case also on n/a (the account is not a smart account, so CDP cannot run
  * user operations for it at all). An accept case passes only on accept; a swap accept that CDP could
- * not simulate from the wallet's current state is INCONCLUSIVE, not a pass.
+ * not simulate from the wallet's current state is INCONCLUSIVE, not a pass. A builder-code case that the
+ * policy rejects is UNTAGGED: the kit sends that call without the code.
  */
 export function verdict(c, got) {
   if (c.expect === 'reject') return got === 'reject' || got === 'fail-closed' || (got === 'n/a' && c.request.operation === 'prepareUserOperation') ? 'ok' : 'FAIL';
   if (got === 'accept') return 'ok';
+  if (c.builderCode && got === 'reject') return 'UNTAGGED';
   return got === 'fail-closed' && c.needsChainState ? 'INCONCLUSIVE' : 'FAIL';
 }
 
@@ -131,14 +144,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const cdp = new CdpClient();
   let bad = 0;
   let inconclusive = 0;
+  let untagged = 0;
   for (const c of buildPolicyCases(wallet)) {
     const got = await simulateCase(cdp, c);
     const v = verdict(c, got);
     if (v === 'FAIL') bad++;
     if (v === 'INCONCLUSIVE') inconclusive++;
+    if (v === 'UNTAGGED') untagged++;
     console.log(`${v.padEnd(12)} ${c.name}: expected ${c.expect}, got ${got}`);
   }
   if (inconclusive) console.log(`${inconclusive} swap case(s) INCONCLUSIVE: CDP could not simulate them from this wallet's current state (see the note at the top of this script)`);
+  if (untagged) console.log(`${untagged} call(s) UNTAGGED: the policy refuses the builder code, so the kit will send without it`);
   console.log(bad ? `${bad} mismatch(es): the policy does not do what the kit expects` : 'no mismatches');
   process.exit(bad ? 1 : 0);
 }

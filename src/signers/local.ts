@@ -37,7 +37,7 @@ export function createLocalTestSigner(
     address: account.address,
     signMessage: (message) => account.signMessage({ message }),
     sendTransaction: (tx) => wallet.sendTransaction({
-      to: tx.to, data: tx.data, value: tx.value, chain: base,
+      to: tx.to, data: tx.data, dataSuffix: tx.dataSuffix, value: tx.value, chain: base,
       gas: tx.gas, maxFeePerGas: tx.maxFeePerGas, maxPriorityFeePerGas: tx.maxPriorityFeePerGas,
     }),
   };

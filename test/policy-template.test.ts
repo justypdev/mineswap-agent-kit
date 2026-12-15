@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { CreatePolicyBodySchema } from '@coinbase/cdp-sdk';
-import { decodeFunctionData, erc20Abi, parseTransaction } from 'viem';
+import { concatHex, decodeFunctionData, erc20Abi, parseTransaction } from 'viem';
 import { describe, expect, it } from 'vitest';
+import { BUILDER_CODE_SUFFIX } from '../src/attribution.js';
 import { authorizeMessage, buildSessionMessage, buildWarAuthMessage } from '../src/guard/messages.js';
 import { ADDR } from '../src/pins.js';
 // @ts-expect-error — plain .mjs owner scripts, exercised here as modules.
@@ -102,7 +103,7 @@ describe('scripts/check-cdp-policy.mjs cases', () => {
     // @ts-expect-error — plain .mjs owner script
     const { buildPolicyCases } = await import('../scripts/check-cdp-policy.mjs');
     const cases = buildPolicyCases(SELF, NOW_MS) as Array<{ name: string; expect: string; request: any }>;
-    expect(cases.filter((c) => c.expect === 'accept')).toHaveLength(13);
+    expect(cases.filter((c) => c.expect === 'accept')).toHaveLength(15);
     expect(cases.filter((c) => c.expect === 'reject')).toHaveLength(16);
     const p = renderPolicy(template, SELF, {});
     const res = p.rules.filter((r: any) => r.action === 'accept' && r.operation === 'signEvmMessage').map((r: any) => new RegExp(r.criteria[0].match));
@@ -136,6 +137,22 @@ describe('scripts/check-cdp-policy.mjs cases', () => {
     // The swap accepts with no ETH carry value 0; the ETH→BG one carries exactly its input.
     expect(parseTransaction(byName(/v1 swapExactTokensForTokens USDC/).request.transaction).value ?? 0n).toBe(0n);
     expect(parseTransaction(byName(/swapExactInPath ETH/).request.transaction).value).toBe(100_000_000_000_000n);
+  });
+
+  it('asks CDP about calls carrying the builder code, and reports a refusal as UNTAGGED (the kit then sends without it), never as a mismatch', async () => {
+    // @ts-expect-error — plain .mjs owner script
+    const { buildPolicyCases, verdict } = await import('../scripts/check-cdp-policy.mjs');
+    const cases = buildPolicyCases(SELF, NOW_MS) as Array<{ name: string; expect: string; builderCode: boolean; request: any }>;
+    const dataOf = (c: { request: any }) => parseTransaction(c.request.transaction).data!;
+    const tagged = cases.filter((c) => c.builderCode);
+    expect(tagged.map((c) => c.name)).toEqual(['approve 1 USDC to router v1, with the builder code', 'MineBurnEntry.activate(), with the builder code']);
+    for (const c of tagged) {
+      const bare = cases.find((x) => x.name === c.name.replace(', with the builder code', ''))!;
+      expect(dataOf(c)).toBe(concatHex([dataOf(bare), BUILDER_CODE_SUFFIX]));
+      expect(verdict(c, 'accept')).toBe('ok');
+      expect(verdict(c, 'reject')).toBe('UNTAGGED');
+      expect(verdict(c, 'error (500 Error)')).toBe('FAIL');
+    }
   });
 
   it('classifies CDP\'s answers: 422 fail-closed passes a reject and is INCONCLUSIVE (not a pass) on a swap accept', async () => {

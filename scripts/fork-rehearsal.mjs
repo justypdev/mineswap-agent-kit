@@ -246,6 +246,9 @@ async function main() {
     assert(t.gas > 21_000n && t.gas <= config.limits.maxGasPerTx && t.maxFeePerGas > 0n && t.maxFeePerGas <= config.limits.maxFeePerGasWei,
       `the ${n} carried the kit's own capped terms (gas ${t.gas} ≤ ${config.limits.maxGasPerTx}, maxFeePerGas ${t.maxFeePerGas} ≤ ${config.limits.maxFeePerGasWei})`);
   }
+  const { BUILDER_CODE, BUILDER_CODE_SUFFIX } = kitLib;
+  const endsWithCode = (t) => t.input.endsWith(BUILDER_CODE_SUFFIX.slice(2));
+  assert(endsWithCode(approveTx) && endsWithCode(swapTx), `the approval and the swap end with the builder code ${BUILDER_CODE}, and the real contracts took them`);
   if (buy.router === 'v1') {
     assert(swapTx.input.startsWith('0x38ed1739') && buy.fn === 'swapExactTokensForTokens', 'the v1 swap the kit sent is swapExactTokensForTokens (0x38ed1739), legs derived on chain');
   }
@@ -265,6 +268,7 @@ async function main() {
   assert(await client.readContract({ address: ADDR.nft, abi: NFT, functionName: 'hasMine', args: [self] }), 'nft.hasMine(fresh wallet) = true');
   assert(BigInt(act.mineId) === mineId && mineId > 0n, `mine minted: Gold Mine #${mineId}`);
   assert(getAddress(await client.readContract({ address: ADDR.nft, abi: NFT, functionName: 'ownerOf', args: [mineId] })) === getAddress(self), 'ownerOf(mine) = fresh wallet');
+  assert(endsWithCode(await client.getTransaction({ hash: act.approveHash })) && endsWithCode(await client.getTransaction({ hash: act.activateHash })), 'the BG approval and activate() end with the builder code');
   assert(bg1 - bg2 === 100_000_000_000_000_000n, 'exactly 0.1 BG left the wallet');
   assert(supply0 - supply1 === 100_000_000_000_000_000n, 'exactly 0.1 BG burned from totalSupply');
   assert((await client.readContract({ address: ADDR.bg, abi: ERC20, functionName: 'allowance', args: [self, ADDR.entry] })) === 0n, 'no BG allowance left on MineBurnEntry');

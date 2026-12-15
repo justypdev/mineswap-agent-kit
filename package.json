@@ -46,7 +46,7 @@
   "dependencies": {
     "@coinbase/cdp-sdk": "1.60.0",
     "@modelcontextprotocol/server": "2.4.0",
-    "viem": "2.57.13",
+    "viem": "2.58.10",
     "zod": "4.6.7"
   },
   "devDependencies": {

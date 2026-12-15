@@ -9,6 +9,7 @@
  * pinned contract on chain before it serves a single tool, and exits when one does not match.
  */
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { BUILDER_CODE } from './attribution.js';
 import { loadConfigFile } from './config.js';
 import { centsToUsd } from './guard/policy.js';
 import { createKit } from './kit.js';
@@ -37,6 +38,7 @@ async function main(): Promise<void> {
   const r = kit.wallet.pinReport;
   log(`pins verified on chain ${r.chainId} at block ${r.block}: ${r.checks.length}/${r.checks.length} checks passed`);
   log(`wallet ${kit.wallet.address}; caps ${centsToUsd(config.limits.maxTxUsdCents)}/tx, ${centsToUsd(config.limits.maxDailyUsdCents)}/24 h, slippage ${config.limits.maxSlippageBps} bps`);
+  log(config.builderCode ? `transactions carry MineSwap's builder code ${BUILDER_CODE}; set "builderCode": false to turn it off` : 'builder code off');
   serveStdio(() => createMcpServer(kit), { onerror: (e) => log(`transport error: ${e.message}`) });
 }
 

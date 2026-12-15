@@ -16,5 +16,9 @@ export interface RawSigner {
   readonly kind: 'cdp' | 'local-test';
   readonly address: Address;
   signMessage(message: string): Promise<Hex>;
-  sendTransaction(tx: { to: Address; data: Hex; value: bigint } & TxFees): Promise<Hex>;
+  /**
+   * `data` is the call the guard authorized. `dataSuffix` is the kit's compiled-in builder code
+   * (src/attribution.ts), or absent when the operator turned it off: the signer sends data ‖ suffix.
+   */
+  sendTransaction(tx: { to: Address; data: Hex; value: bigint; dataSuffix?: Hex } & TxFees): Promise<Hex>;
 }

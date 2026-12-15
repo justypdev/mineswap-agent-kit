@@ -209,6 +209,10 @@ that pool moves before the transaction lands, which happens in about 17% of Base
   under the simulation.
 - Any other entry-hop `swapExactInPath` is refused with `STALE_PRONE_ROUTE`: re-quote.
 
+**The kit adds one thing after the check: MineSwap's builder code.** It is a constant compiled into
+the kit, added after `authorizeTransaction` has approved the exact call. Call data that arrives with
+anything after its arguments is still refused. See [below](#the-mineswap-builder-code).
+
 **USD caps** come from config:
 - `maxTxUsd` applies to each swap, and `maxDailyUsd` to any rolling 24 hours.
 - **Valuation:**
@@ -324,6 +328,22 @@ the `APPROVAL_NOT_REVOKED` warning in its `warning` field.
 - The reference is router v1's own route, over pools the routers' owner registers. The registry is
   re-read entry by entry before every swap, and the kit stops if it changes.
 
+## The MineSwap builder code
+
+Every transaction the kit sends ends with `bc_nhzfvm8n`, MineSwap's builder code on Base (29 bytes,
+[ERC-8021](https://docs.base.org/apps/builder-codes/builder-codes)). It tells Base that the
+transaction came through MineSwap, which Base uses for MineSwap's activity statistics and may use to
+reward MineSwap.
+
+- **It does not change what a transaction does.** Contracts ignore bytes after a call's arguments. The
+  amounts, the recipient, the price and the caps are the same. It costs under 500 gas.
+- **Nothing at runtime can change it.** No quote, tool, prompt or config value can put other bytes there.
+- **To turn it off,** set `"builderCode": false` in the config. Nothing else changes.
+- **It never blocks a transaction.** CDP does not document how a wallet policy reads the extra bytes.
+  If your policy refuses a call that carries the code, the kit sends the same call without it, logs
+  that once, and leaves the code off until it restarts. A call that the policy refuses without the
+  code stays refused.
+
 ## Configuration
 
 | Key | Default | Notes |
@@ -336,6 +356,7 @@ the `APPROVAL_NOT_REVOKED` warning in its `warning` field.
 | `limits.maxDeadlineSeconds` | 1800 | 60 to 3600 |
 | `limits.maxGasPerTx` | 2500000 | gas limit cap per transaction (100,000 to 10,000,000). The v1 entry swap used 1,153,765 on a fork; at the 0.5 gwei fee cap, 2.5M gas costs at most 0.00125 ETH (about $2.80 at $2,250/ETH). |
 | `limits.maxFeePerGasGwei` | 0.5 | maxFeePerGas cap |
+| `builderCode` | `true` | `false` sends without [MineSwap's builder code](#the-mineswap-builder-code) |
 | `ledgerPath` | `~/.mineswap-agent-kit/spend-ledger.json` | |
 | `ledgerSentinelPath` | `~/.config/mineswap-agent-kit/spend-ledger.sentinel` | must be in a different directory from the ledger |
 
@@ -424,8 +445,8 @@ To apply it, using the ADMIN key:
    ```
 
 3. **Check that it does what the kit expects, without sending anything.** The check script runs CDP's
-   policy simulator over **every legitimate operation the kit performs** (12 cases, each must come
-   back `accept`) and a set of hostile ones (15, each must come back `reject`). The hostile ones
+   policy simulator over **every legitimate operation the kit performs** (15 cases, each must come
+   back `accept`) and a set of hostile ones (16, each must come back `reject`). The hostile ones
    include a BG approval to router v2, a v2 swap selling BG, and a user operation. It signs and
    sends nothing, and exits 1 on any mismatch.
 
@@ -440,6 +461,8 @@ To apply it, using the ADMIN key:
      The script prints those cases as `INCONCLUSIVE` and does not count them as mismatches; the
      neighbouring reject cases still exercise every other criterion of their rules. A real swap is
      sent after its exact approval, so CDP can simulate it then.
+   - **`UNTAGGED` on a "with the builder code" case is not a mismatch.** Your policy refuses the
+     code, so the kit sends those calls [without it](#the-mineswap-builder-code).
    - **A 422 on a reject case is a pass**: the real operation fails closed too.
    - **A 404 on the user-operation case is also a pass**: the account is not a smart account, so CDP
      cannot run user operations for it at all.

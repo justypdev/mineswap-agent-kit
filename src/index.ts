@@ -18,4 +18,5 @@ export { GameClient, GameApiError, UPGRADE_IDS, EXPEDITION_TYPES } from './game.
 export { HttpClient, RateLimitedError, HttpError } from './http.js';
 export { createMcpServer, TOOL_SCHEMAS, type ToolName } from './mcp/server.js';
 export * as pins from './pins.js';
+export { BUILDER_CODE, BUILDER_CODE_SUFFIX } from './attribution.js';
 export { REPO_URL, SECURITY_REPORT_URL } from './project.js';

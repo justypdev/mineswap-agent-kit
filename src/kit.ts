@@ -49,9 +49,9 @@ export async function createKit(config: ResolvedConfig, o: KitOverrides = {}): P
   const client = o.client ?? (createPublicClient({ chain: base, transport: http(config.rpcUrl, { retryCount: 2 }) }) as PublicClient);
   const signer = o.signer
     ?? (config.signer.type === 'cdp'
-      ? await createCdpSigner({ accountName: config.signer.accountName, ...(config.signer.credentialsFile ? { credentialsFile: config.signer.credentialsFile } : {}) }, o.cdpClient)
+      ? await createCdpSigner({ accountName: config.signer.accountName, ...(config.signer.credentialsFile ? { credentialsFile: config.signer.credentialsFile } : {}) }, o.cdpClient, log)
       : createLocalTestSigner({ keyFile: config.signer.keyFile, rpcUrl: config.rpcUrl, acknowledgeTestOnly: config.signer.acknowledgeTestOnly }, log));
-  const wallet = await GuardedWallet.create({ client, signer, limits: config.limits, ledger: o.ledger ?? new FileLedger(config.ledgerPath, config.ledgerSentinelPath) });
+  const wallet = await GuardedWallet.create({ client, signer, limits: config.limits, ledger: o.ledger ?? new FileLedger(config.ledgerPath, config.ledgerSentinelPath), builderCode: config.builderCode });
   // One budget per origin: the quote API's limit is per IP, the game's are per route.
   const dexHttp = new HttpClient({ fetch: o.fetch, maxPerMinute: Math.floor(QUOTE_RATE_LIMIT_PER_MINUTE * 2 / 3) });
   const gameHttp = new HttpClient({ fetch: o.fetch, maxPerMinute: 20 });

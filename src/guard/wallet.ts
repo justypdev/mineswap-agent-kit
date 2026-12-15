@@ -15,9 +15,13 @@
  *                          record the USD spend, send, wait, and revoke any residue.
  * The approval is revoked whenever the swap does not complete: a refusal after the approval, a
  * failed send, a revert. Gas and fees are estimated by the kit and held to its caps.
+ *
+ * Every transaction is sent with MineSwap's builder code after its call data (src/attribution.ts),
+ * unless the operator turned it off. It is added after authorization and is not caller-supplied.
  */
-import { decodeFunctionResult, encodeFunctionData, getAddress, type Address, type Hex, type PublicClient } from 'viem';
+import { concatHex, decodeFunctionResult, encodeFunctionData, getAddress, type Address, type Hex, type PublicClient } from 'viem';
 import { ERC20_ABI, GOLD_MINE_NFT_ABI, MINE_BURN_ENTRY_ABI, ROUTER_V1_ABI, ROUTER_V2_ABI } from '../abis.js';
+import { BUILDER_CODE_SUFFIX } from '../attribution.js';
 import { ADDR, ETH_SENTINEL, MINE_BURN_AMOUNT, SELECTOR, sameAddress } from '../pins.js';
 import type { RawSigner, TxFees } from '../signers/types.js';
 import { decodeIntent, type Intent, type SwapIntent, type TxRequest } from './decode.js';
@@ -105,6 +109,8 @@ export interface WalletDeps {
   readonly ledger: SpendLedger;
   readonly now?: () => number;
   readonly receiptTimeoutMs?: number;
+  /** False: send without MineSwap's builder code. Default true. */
+  readonly builderCode?: boolean;
 }
 
 /**
@@ -120,6 +126,7 @@ export class GuardedWallet {
   readonly #ledger: SpendLedger;
   readonly #now: () => number;
   readonly #receiptTimeoutMs: number;
+  readonly #suffix: Hex | undefined;
   readonly #prepared = new WeakSet<PreparedSwap>();
   /** Swaps whose calldata the KIT built (prepareV1EntrySwap): their floor may be raised to the simulation. */
   readonly #kitBuilt = new WeakSet<PreparedSwap>();
@@ -136,6 +143,7 @@ export class GuardedWallet {
     this.#ledger = deps.ledger;
     this.#now = deps.now ?? Date.now;
     this.#receiptTimeoutMs = deps.receiptTimeoutMs ?? 180_000;
+    this.#suffix = deps.builderCode === false ? undefined : BUILDER_CODE_SUFFIX;
     this.address = getAddress(deps.signer.address);
     this.signerKind = deps.signer.kind;
     this.pinReport = report;
@@ -161,11 +169,12 @@ export class GuardedWallet {
     return run;
   }
 
-  /** Gas and fee terms, estimated by the kit and held to its caps. */
+  /** Gas and fee terms for the bytes that will be sent, estimated by the kit and held to its caps. */
   async #fees(tx: TxRequest): Promise<TxFees> {
+    const data = this.#suffix ? concatHex([tx.data, this.#suffix]) : tx.data;
     let estimate: bigint;
     try {
-      estimate = await this.#client.estimateGas({ account: this.address, to: tx.to, data: tx.data, value: tx.value });
+      estimate = await this.#client.estimateGas({ account: this.address, to: tx.to, data, value: tx.value });
     } catch (e) {
       return refuse('SIMULATION_FAILED', `the transaction cannot be estimated (${revertSummary(e)})`);
     }
@@ -184,7 +193,7 @@ export class GuardedWallet {
     const step = binding.kind === 'approval' ? (binding.amount === 0n ? 'revoke' : 'approval') : binding.kind;
     let hash: Hex;
     try {
-      hash = await this.#signer.sendTransaction({ to: getAddress(tx.to), data: tx.data, value: tx.value, ...fees });
+      hash = await this.#signer.sendTransaction({ to: getAddress(tx.to), data: tx.data, value: tx.value, ...fees, ...(this.#suffix ? { dataSuffix: this.#suffix } : {}) });
     } catch (e) {
       // e.g. a CDP policy rejection (APIError errorType "policy_violation"); only a stable label is kept.
       const t = (e as { errorType?: unknown; name?: unknown });

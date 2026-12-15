@@ -31,6 +31,8 @@ export const ConfigSchema = z.object({
   ledgerPath: z.string().min(1).optional(),
   /** The ledger's high-water sentinel; must be in a different directory from the ledger. */
   ledgerSentinelPath: z.string().min(1).optional(),
+  /** False: send without MineSwap's builder code (README, "The MineSwap builder code"). */
+  builderCode: z.boolean().optional(),
 }).strict().refine((c) => !(c.rpcUrl && c.rpcUrlFile), { message: 'give rpcUrl or rpcUrlFile, not both' });
 
 export type KitConfigFile = z.infer<typeof ConfigSchema>;
@@ -43,6 +45,7 @@ export interface ResolvedConfig {
   readonly limits: Limits;
   readonly ledgerPath: string;
   readonly ledgerSentinelPath: string;
+  readonly builderCode: boolean;
 }
 
 export function resolveConfig(raw: unknown): ResolvedConfig {
@@ -82,6 +85,7 @@ export function resolveConfig(raw: unknown): ResolvedConfig {
     }),
     ledgerPath,
     ledgerSentinelPath,
+    builderCode: c.builderCode ?? true,
   };
 }
 

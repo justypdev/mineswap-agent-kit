@@ -76,7 +76,9 @@ export class FakeChain {
   balances = new Map<string, bigint>();
   allowances = new Map<string, bigint>();
   mineId: bigint = 0n;
-  sent: Array<{ to: Address; data: Hex; value: bigint }> = [];
+  sent: Array<{ to: Address; data: Hex; value: bigint; dataSuffix?: Hex }> = [];
+  /** The call data of every gas estimate, as the kit asked it. */
+  estimated: Hex[] = [];
   signed: string[] = [];
   /** What the router "would deliver" for a swap intent (the simulation result). */
   swapOut: (i: SwapIntent) => bigint = (i) => i.minOut + i.minOut / 200n;
@@ -211,7 +213,7 @@ export class FakeChain {
           try { return { status: 'success', result: self.stateRead(c.address, c.functionName, c.args) }; } catch (error) { return { status: 'failure', error }; }
         });
       },
-      estimateGas: async () => self.gasEstimate,
+      estimateGas: async (p: { data: Hex }) => { self.estimated.push(p.data); return self.gasEstimate; },
       estimateFeesPerGas: async () => self.fees,
       call: async (p: { to: Address; data: Hex; value?: bigint; stateOverride?: unknown }) => {
         const intent = decodeIntent({ to: p.to, data: p.data, value: p.value ?? 0n });
@@ -285,8 +287,8 @@ export class FakeChain {
 
 export const PASSING_REPORT = { chainId: 8453, block: 53_332_249n, checks: [{ name: 'test', ok: true, detail: 'mocked' }] };
 
-export function walletOn(chain: FakeChain, limits: Partial<Limits> = {}, ledger = new MemoryLedger()): GuardedWallet {
-  return __createWalletForTests({ client: chain.client(), signer: chain.signer(), limits: { ...DEFAULT_LIMITS, ...limits }, ledger, now: () => NOW_MS }, PASSING_REPORT);
+export function walletOn(chain: FakeChain, limits: Partial<Limits> = {}, ledger = new MemoryLedger(), extra: { builderCode?: boolean } = {}): GuardedWallet {
+  return __createWalletForTests({ client: chain.client(), signer: chain.signer(), limits: { ...DEFAULT_LIMITS, ...limits }, ledger, now: () => NOW_MS, ...extra }, PASSING_REPORT);
 }
 
 export function decodedApprovals(chain: FakeChain) {
