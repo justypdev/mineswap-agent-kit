@@ -106,7 +106,7 @@ USDC in the agent wallet ──buy_bg──▶ 0.1 BG ──activate_mine──�
 | `state` | game | `includeSmelter?` | |
 | `mine` | game | `clicks` (1–10000) | the server allows 12 calls a minute, at least 5 s apart; the kit waits |
 | `upgrade` | game | `upgradeId`, `count` (1–10) | spends in-game gold |
-| `expedition` | game | `action` (`start`, `claim`, `status`), `type` (`shallow`, `deep`, `legendary`) | under the new expedition rules a start takes 10 / 20 / 30 scouts (refused with `SCOUTS` when fewer are at home); the claim can fail: half the gold and half the scouts. Trips already underway when the rules switched on finish under the old rules |
+| `expedition` | game | `action` (`start`, `claim`, `status`), `type` (`shallow`, `deep`, `legendary`) | under the new expedition rules a start takes 10 / 20 / 30 scouts (refused with `SCOUTS` when fewer are at home); the claim can fail: half the gold (a quarter from Season 5) and half the scouts. Trips already underway when the rules switched on finish under the old rules |
 | `claim` | game | `action` (`status`, `claim`, `history`), optional `batchId` | queues smelted BG for payout to the mine owner's wallet |
 
 No tool takes an address, a recipient, a spender, calldata or a message to sign. Those always come

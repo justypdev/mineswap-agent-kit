@@ -9,11 +9,11 @@
  *   POST /api/agent/mine        { clicks }      ≤ 12 calls/min, ≥ 5 s apart
  *   POST /api/agent/upgrade     { upgradeId, count ≤ 10 }
  *   POST /api/agent/expedition  { action: 'start' | 'claim' | 'status', type?: shallow|deep|legendary }
- *                               under the new rules (`rules: 'rng1'`) a start TAKES scouts — shallow 10, deep
+ *                               under the new rules (`rules: 'rng1'`, Season 5 'rng2') a start TAKES scouts — shallow 10, deep
  *                               20, legendary 30 — away for the whole trip (409 SCOUTS { need, have }
  *                               when the mine has too few at home); the claim succeeds or fails on the
  *                               server's roll: success brings them all home, failure pays half the gold
- *                               and loses half the scouts (5 / 10 / 15).
+ *                               (a quarter under 'rng2') and loses half the scouts (5 / 10 / 15).
  *   POST /api/agent/claim       { action: 'status' | 'claim' | 'history', batchId?, hmac? }
  *                               a claim queues BG for the admin payout to the mine's owner wallet.
  *
@@ -129,8 +129,8 @@ export function projectUpgrade(body: unknown) {
   return { upgrade: oneOf(b.upgrade, UPGRADE_IDS), ...pick(b, ['purchased', 'totalCost', 'newOwned', 'maxOwned', 'gold', 'goldPerSecond', 'nextCost', 'level']) };
 }
 
-/** The new expedition rules: a trip stamped with them succeeds or fails on the server's roll. */
-export const EXPEDITION_RULES = ['rng1'] as const;
+/** The new expedition rules: a trip stamped with them succeeds or fails on the server's roll ('rng2': Season 5's lower gold). */
+export const EXPEDITION_RULES = ['rng1', 'rng2'] as const;
 export const EXPEDITION_RESULTS = ['success', 'failure'] as const;
 /** Set on an outcome paid the classic way (no roll, no scouts lost) under the server's kill switch. */
 export const EXPEDITION_PAID_AS = ['classic-kill-switch'] as const;
